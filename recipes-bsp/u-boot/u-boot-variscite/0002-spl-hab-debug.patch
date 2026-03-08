@@ -1,0 +1,13 @@
+--- a/arch/arm/mach-imx/spl.c
++++ b/arch/arm/mach-imx/spl.c
+@@ -307,6 +307,10 @@
+ 						CSF_PAD_SIZE, offset)) {
+ 			image_entry();
+ 		} else {
++			printf("spl: HAB auth failed: load_addr=0x%08lx bytes=0x%08lx ivt_offset=0x%08lx\n",
++			       (ulong)spl_image->load_addr,
++			       (ulong)(offset + IVT_SIZE + CSF_PAD_SIZE),
++			       (ulong)offset);
+ 			panic("spl: ERROR:  image authentication fail\n");
+ 		}
+ 	}
