@@ -1,0 +1,13 @@
+[Unit]
+Description=Restore persisted timezone
+After=data-novel.mount
+Requires=data-novel.mount
+Before=discovery.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/restore-timezone.sh
+
+[Install]
+WantedBy=multi-user.target

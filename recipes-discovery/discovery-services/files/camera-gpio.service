@@ -1,0 +1,15 @@
+[Unit]
+Description=AR0521 GPIO Reset and Hold
+After=local-fs.target
+Wants=camera-driver.service
+Before=camera-driver.service
+
+[Service]
+Type=simple
+ExecStartPre=/usr/bin/gpioset --mode=time --sec=0 --usec=50000 gpiochip0 11=0
+ExecStart=/usr/bin/gpioset --mode=signal gpiochip0 11=1
+Restart=always
+RestartSec=1
+
+[Install]
+WantedBy=multi-user.target

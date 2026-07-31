@@ -1,0 +1,15 @@
+[Unit]
+Description=Expand /data/novel partition to full SD card on first boot
+After=local-fs.target
+Requires=data-novel.mount
+After=data-novel.mount
+ConditionPathExists=!/data/novel/.first_boot_complete
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/first-boot-expand.sh
+RemainAfterExit=yes
+TimeoutSec=120
+
+[Install]
+WantedBy=multi-user.target

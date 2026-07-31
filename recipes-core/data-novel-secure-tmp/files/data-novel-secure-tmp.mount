@@ -1,0 +1,13 @@
+[Unit]
+Description=tmpfs for /data/novel/secure/tmp
+After=data-novel.mount
+Requires=data-novel.mount
+
+[Mount]
+What=tmpfs
+Where=/data/novel/secure/tmp
+Type=tmpfs
+Options=size=64M,mode=0700,nodev,nosuid,noexec
+
+[Install]
+WantedBy=multi-user.target

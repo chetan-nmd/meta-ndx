@@ -1,0 +1,11 @@
+[Unit]
+Description=Optimize SoM Performance (Disable WiFi Power Save + Set CPU Governor)
+After=network.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/discovery/scripts/optimize-system.sh
+RemainAfterExit=true
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,13 @@
+[Unit]
+Description=PCR Camera Driver Initialization
+After=camera-gpio.service
+BindsTo=camera-gpio.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=/opt/discovery/config
+ExecStart=/bin/sh -c 'rmmod imx8_media_dev || true; insmod ar0521_v1_5.ko; modprobe imx8_media_dev'
+
+[Install]
+WantedBy=multi-user.target

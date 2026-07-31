@@ -1,0 +1,8 @@
+[Unit]
+Description=Persist current timezone to /data/novel
+After=data-novel.mount
+Requires=data-novel.mount
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/save-timezone.sh

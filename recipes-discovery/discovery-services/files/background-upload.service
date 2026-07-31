@@ -1,0 +1,13 @@
+[Unit]
+Description=background service to upload everything except test report. (includes non bmp)
+After=network-online.target
+Requires=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/discovery/scripts/
+ExecStart=/opt/discovery/scripts/background.sh
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

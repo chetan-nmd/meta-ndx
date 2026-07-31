@@ -1,0 +1,25 @@
+[Unit]
+Description=My Boot Script
+After=multi-user.target graphical.target weston.service camera-driver.service
+Requires=multi-user.target graphical.target camera-driver.service
+
+[Service]
+Type=simple
+Environment=XDG_SESSION_TYPE=tty
+Environment=WAYLAND_DISPLAY=/run/wayland-0
+Environment=QT_QPA_PLATFORM=wayland
+Environment=XDG_SESSION_CLASS=user
+Environment=XDG_SESSION_ID=c2
+Environment=XDG_RUNTIME_DIR=/run/user/0
+ExecStartPre=/bin/sleep 10
+ExecStartPre=/bin/sh -c 'truncate -s 0 /var/log/discovery.log'
+StandardOutput=append:/var/log/discovery.log
+StandardError=append:/var/log/discovery.log
+WorkingDirectory=/opt/discovery/
+ExecStart=/opt/discovery/scripts/start_discovery.sh
+Restart=on-failure
+RestartSec=10
+User=root
+
+[Install]
+WantedBy=multi-user.target

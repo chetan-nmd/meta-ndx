@@ -1,0 +1,48 @@
+software =
+{
+    version = "1.0.0";
+    hardware-compatibility = ["1.0"];
+
+    stable:
+    {
+        /* Used when slot A is active → write to slot B */
+        slot-b:
+        {
+            images: (
+                {
+                    filename = "fsl-image-qt6-imx8mp-var-dart.ext4.zst";
+                    type = "raw";
+                    compressed = "zstd";
+                    device = "/dev/mmcblk1p2";
+                    installed-directly = true;
+                }
+            );
+            scripts: (
+                {
+                    filename = "post-install-b.sh";
+                    type = "shellscript";
+                }
+            );
+        };
+
+        /* Used when slot B is active → write to slot A */
+        slot-a:
+        {
+            images: (
+                {
+                    filename = "fsl-image-qt6-imx8mp-var-dart.ext4.zst";
+                    type = "raw";
+                    compressed = "zstd";
+                    device = "/dev/mmcblk1p1";
+                    installed-directly = true;
+                }
+            );
+            scripts: (
+                {
+                    filename = "post-install-a.sh";
+                    type = "shellscript";
+                }
+            );
+        };
+    };
+}

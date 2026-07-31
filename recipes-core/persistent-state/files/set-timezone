@@ -1,0 +1,23 @@
+#!/bin/sh
+# Set the timezone AND persist it across .swu updates.
+# Use this instead of 'timedatectl set-timezone'.
+
+set -e
+
+if [ -z "$1" ]; then
+    echo "Usage: set-timezone <Area/City>"
+    echo "Example: set-timezone America/New_York"
+    exit 1
+fi
+
+if [ ! -f "/usr/share/zoneinfo/$1" ]; then
+    echo "Unknown timezone: $1"
+    exit 1
+fi
+
+timedatectl set-timezone "$1"
+mkdir -p /data/novel/config
+echo "$1" > /data/novel/config/timezone
+sync
+
+echo "Timezone set to $1 and persisted to /data/novel/config/timezone"

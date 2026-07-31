@@ -1,0 +1,24 @@
+# short-description: A/B rootfs + persistent /data/novel for Discovery device
+# long-description:
+#
+# SD card layout:
+#
+#  -----------------------------------------------------------------
+# | imx-boot | root_a (16GB) | root_b (16GB) | data (8GB → full)  |
+#  -----------------------------------------------------------------
+# ^          ^               ^               ^
+# 32KiB     8MiB           ~16GB           ~32GB
+#
+# mmcblk1     mmcblk1p1      mmcblk1p2      mmcblk1p3
+# (raw)       slot A         slot B         /data/novel
+#             active         standby        persistent
+
+part u-boot --source rawcopy --sourceparams="file=imx-boot" --ondisk mmcblk --no-table --align ${IMX_BOOT_SEEK}
+
+part / --source rootfs --ondisk mmcblk --fstype=ext4 --label root_a --align 8192 --fixed-size 16G
+
+part --ondisk mmcblk --fstype=ext4 --label root_b --align 8192 --fixed-size 16G
+
+part /data/novel --ondisk mmcblk --fstype=ext4 --label data --align 8192 --size 8192
+
+bootloader --ptable msdos

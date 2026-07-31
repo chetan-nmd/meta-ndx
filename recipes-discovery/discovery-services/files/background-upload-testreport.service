@@ -1,0 +1,13 @@
+[Unit]
+Description=background service for test reports only
+After=network-online.target
+Requires=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/discovery/scripts/
+ExecStart=/opt/discovery/scripts/backgroundForTestReport.sh
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
