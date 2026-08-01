@@ -1,3 +1,10 @@
+# R&D-only tooling. Set NDX_RD_TOOLS = "0" in local.conf for production images.
+# The config override must be structurally ABSENT from production builds -
+# it would otherwise let a device keep running a superseded assay recipe.
+NDX_RD_TOOLS ??= "1"
+
+IMAGE_INSTALL:append = " ${@bb.utils.contains('NDX_RD_TOOLS', '1', 'config-backup', '', d)}"
+
 # Remove Qt Quick 3D (GPL/commercial module) since the app doesn't use it
 IMAGE_INSTALL:remove = " \
   qtquick3d qtquick3d-plugins qtquick3d-qmlplugins \
@@ -67,6 +74,12 @@ transform=rotate-180
 EOF
 }
 
+# Record the image version on the device so the OTA agent and Discovery
+# can report what is actually running. Independent of the Discovery
+# application version in /opt/discovery/config/version.yml.
+write_ndx_image_version() {
+    echo "${NDX_IMAGE_VERSION}" > ${IMAGE_ROOTFS}/etc/ndx-image-version
+}
 
 # ============================================================
 # CUPS Configuration
@@ -130,7 +143,10 @@ EOF
     fi
 }
 
-ROOTFS_POSTPROCESS_COMMAND:append = " remove_qtwayland_compositor_artifacts; create_data_novel_dir; add_fstab_entries; add_hwclock_to_rclocal; install_ntp_conf; add_weston_rotation; configure_cups; "
+ROOTFS_POSTPROCESS_COMMAND:append = " remove_qtwayland_compositor_artifacts; create_data_novel_dir; add_fstab_entries; add_hwclock_to_rclocal; install_ntp_conf; add_weston_rotation; configure_cups; write_ndx_image_version; "
+# Bumping the version must rebuild the rootfs
+do_rootfs[vardeps] += "NDX_IMAGE_VERSION"
+
 # Closed/HAB devices: always embed the HAB-tagged boot container
 #WKS_FILE:mx8-nxp-bsp = "imx-imx-boot-singlepart-hab.wks.in"
 
