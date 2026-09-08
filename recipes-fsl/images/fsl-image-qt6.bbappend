@@ -97,16 +97,16 @@ write_ndx_release_json() {
         key_fp="none"
     fi
 
-    cat > ${IMAGE_ROOTFS}/etc/ndx-release.json <<EOF
-{
-  "image_version": "${NDX_IMAGE_VERSION}",
-  "app_version": "${app_ver}",
-  "distro": "${DISTRO}",
-  "machine": "${MACHINE}",
-  "rd_tools": "${NDX_RD_TOOLS}",
-  "swu_pubkey_sha256": "${key_fp}"
-}
-EOF
+    printf '%s\n' \
+        '{' \
+        "  \"image_version\": \"${NDX_IMAGE_VERSION}\"," \
+        "  \"app_version\": \"${app_ver}\"," \
+        "  \"distro\": \"${DISTRO}\"," \
+        "  \"machine\": \"${MACHINE}\"," \
+        "  \"rd_tools\": \"${NDX_RD_TOOLS}\"," \
+        "  \"swu_pubkey_sha256\": \"${key_fp}\"" \
+        '}' \
+        > ${IMAGE_ROOTFS}/etc/ndx-release.json
 
     chmod 0644 ${IMAGE_ROOTFS}/etc/ndx-release.json
 }
