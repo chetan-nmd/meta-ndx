@@ -81,6 +81,35 @@ write_ndx_image_version() {
     echo "${NDX_IMAGE_VERSION}" > ${IMAGE_ROOTFS}/etc/ndx-image-version
 }
 
+write_ndx_release_json() {
+    app_ver="$(sed -n \
+        's/^Software Version:[[:space:]]*//p' \
+        ${IMAGE_ROOTFS}/opt/discovery/config/version.yml 2>/dev/null \
+        | head -n 1)"
+
+    [ -n "$app_ver" ] || app_ver="unknown"
+
+    if [ -f "${IMAGE_ROOTFS}/etc/swupdate/swu-pub.pem" ]; then
+        key_fp="$(sha256sum \
+            ${IMAGE_ROOTFS}/etc/swupdate/swu-pub.pem \
+            | awk '{print $1}')"
+    else
+        key_fp="none"
+    fi
+
+    cat > ${IMAGE_ROOTFS}/etc/ndx-release.json <<EOF
+{
+  "image_version": "${NDX_IMAGE_VERSION}",
+  "app_version": "${app_ver}",
+  "distro": "${DISTRO}",
+  "machine": "${MACHINE}",
+  "rd_tools": "${NDX_RD_TOOLS}",
+  "swu_pubkey_sha256": "${key_fp}"
+}
+EOF
+
+    chmod 0644 ${IMAGE_ROOTFS}/etc/ndx-release.json
+}
 # ============================================================
 # CUPS Configuration
 # ============================================================
@@ -143,9 +172,9 @@ EOF
     fi
 }
 
-ROOTFS_POSTPROCESS_COMMAND:append = " remove_qtwayland_compositor_artifacts; create_data_novel_dir; add_fstab_entries; add_hwclock_to_rclocal; install_ntp_conf; add_weston_rotation; configure_cups; write_ndx_image_version; "
+ROOTFS_POSTPROCESS_COMMAND:append = " remove_qtwayland_compositor_artifacts; create_data_novel_dir; add_fstab_entries; add_hwclock_to_rclocal; install_ntp_conf; add_weston_rotation; configure_cups; write_ndx_image_version; write_ndx_release_json;"
 # Bumping the version must rebuild the rootfs
-do_rootfs[vardeps] += "NDX_IMAGE_VERSION"
+do_rootfs[vardeps] += "NDX_IMAGE_VERSION NDX_RD_TOOLS"
 
 # Closed/HAB devices: always embed the HAB-tagged boot container
 #WKS_FILE:mx8-nxp-bsp = "imx-imx-boot-singlepart-hab.wks.in"
