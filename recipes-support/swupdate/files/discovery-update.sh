@@ -16,7 +16,37 @@ if [ -z "$SWU_URL" ]; then
 fi
 
 # --- Determine the running slot from reality -------------------------
-ROOT_DEV=$(awk '$2 == "/" {print $1}' /proc/mounts | head -1)
+# On this platform /proc/mounts may report /dev/root for / even though
+# the actual root device was passed explicitly on the kernel command line.
+# Resolve through multiple sources and fail closed if still ambiguous.
+
+ROOT_DEV=""
+
+# First try findmnt, which may resolve the actual backing device.
+if command -v findmnt >/dev/null 2>&1; then
+    ROOT_DEV=$(findmnt -n -o SOURCE / 2>/dev/null | sed 's/\[.*\]//')
+fi
+
+# Fallback to /proc/mounts.
+case "$ROOT_DEV" in
+    ""|/dev/root)
+        ROOT_DEV=$(awk '$2 == "/" {print $1; exit}' /proc/mounts)
+        ;;
+esac
+
+# On your hardware /proc/mounts reports /dev/root, so fall back to
+# the explicit root= argument written by boot.scr.
+case "$ROOT_DEV" in
+    ""|/dev/root)
+        for w in $(cat /proc/cmdline); do
+            case "$w" in
+                root=*)
+                    ROOT_DEV="${w#root=}"
+                    ;;
+            esac
+        done
+        ;;
+esac
 
 case "$ROOT_DEV" in
     /dev/mmcblk1p1) CURRENT=a ;;

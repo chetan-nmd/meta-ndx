@@ -1,0 +1,13 @@
+[Unit]
+Description=Restore preserved Discovery config after an update (R&D only)
+After=data-novel.mount
+Requires=data-novel.mount
+Before=discovery.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/ndx-config-restore
+
+[Install]
+WantedBy=multi-user.target

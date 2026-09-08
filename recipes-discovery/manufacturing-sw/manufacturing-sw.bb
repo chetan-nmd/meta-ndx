@@ -1,9 +1,9 @@
 DESCRIPTION = "Manufacturing Software Application"
 LICENSE = "CLOSED"
 
-SRC_URI = "git://github.com/Novel-MDX/manufacturing_sw.git;branch=main;protocol=https;lfs=0"
-SRCREV = "af6023ac84f8d6707751f338386aabaf0261cd74"
-PV = "v1.2.2"
+SRC_URI = "git://github.com/Novel-MDX/manufacturing_sw.git;branch=dev;protocol=https;lfs=0"
+SRCREV = "0213bacd811ab3113bebd1a6ec66be6ec801f8e4"
+PV = "v1.3.0"
 
 SRC_URI += "file://manufacturing_sw.sh"
 

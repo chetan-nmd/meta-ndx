@@ -161,6 +161,32 @@ fi
 log "WiFi connected ✓"
 
 # ============================================================
+# STEP 2b — hawkBit device token
+# ============================================================
+log "STEP 2b: hawkBit registration token..."
+
+TOKEN_FILE=/data/novel/config/hawkbit-token
+
+if [ -s "$TOKEN_FILE" ]; then
+    log "Token already present — skipping ✓"
+else
+    echo ""
+    echo "Create this device in hawkBit with controllerId:"
+    echo "    $SERIAL"
+    echo "then paste the securityToken it returns."
+    echo ""
+    printf "hawkBit token: "
+    read HAWKBIT_TOKEN
+    [ -z "$HAWKBIT_TOKEN" ] && error "Token cannot be empty"
+
+    mkdir -p /data/novel/config
+    printf '%s' "$HAWKBIT_TOKEN" > "$TOKEN_FILE"
+    chmod 600 "$TOKEN_FILE"
+    sync
+    log "Token stored ✓"
+fi
+
+# ============================================================
 # STEP 3 — Sync time via NTP and save to RTC
 # ============================================================
 log "STEP 3: Syncing time..."

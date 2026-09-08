@@ -109,7 +109,16 @@ do_backup() {
     cp -v "${baselines[@]}" "$dest/"
 
     sync
-    echo
+    # Marker consumed by ndx-config-restore.service on the next boot, so an
+    # unattended OTA restores what it saved. R&D only — this whole tool is
+    # absent from production images.
+    touch /data/novel/config/restore-pending
+    sync
+    # Per-instrument Override_Policy and any values it pins. R&D only.
+    if [ -x /usr/sbin/ndx-override-policy ]; then
+        info "Saving override policy"
+        /usr/sbin/ndx-override-policy save "$dest" || die "override policy save failed"
+    fi
     echo "Save complete: $dest"
 }
 
@@ -166,7 +175,13 @@ do_restore() {
     chmod 0644 "$DISCOVERY_CFG"/*default*.csv
     chmod 0644 "$MFG_CFG"/baseline*.yml
 
-    # 4. mark that this instrument is NOT running the shipped recipe
+    # 4. reapply the per-instrument Override_Policy to the new default files
+    if [ -x /usr/sbin/ndx-override-policy ]; then
+        info "Restoring override policy"
+        /usr/sbin/ndx-override-policy restore "$src" || die "override policy restore failed"
+    fi
+
+    # 5. mark that this instrument is NOT running the shipped recipe
     mkdir -p "$(dirname "$OVERRIDE_MARKER")"
     printf '%s  restored from %s\n' \
         "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "$(basename "$src")" \

@@ -1,9 +1,9 @@
 DESCRIPTION = "Discovery Device Software - Novel Microdevices"
 LICENSE = "CLOSED"
 
-PV = "1.2.1-rc.5"
-# Pinned to tag 1.2.1-rc.5 commit  <-- set PV + SRCREV to your new release tag/commit
-SRCREV = "78a7b65d7e119f66cbcdd15e95bb7dd8f523de2e"
+PV = "1.2.1-rc.9"
+# Pinned to tag 1.2.1-rc.9 commit  <-- set PV + SRCREV to your new release tag/commit
+SRCREV = "fa8cd8d8d5396752203341855e869216fc847c2a"
 SRC_URI = "git://github.com/Novel-MDX/discovery-device-software.git;branch=dev;protocol=https;lfs=0"
 
 SRC_URI += "file://discovery.service"
@@ -13,10 +13,11 @@ S = "${WORKDIR}/git"
 
 inherit systemd
 
-SYSTEMD_SERVICE:${PN} = "discovery.service"
+SYSTEMD_SERVICE:${PN} = "discovery.service ndx-update-agent.service"
+
 SYSTEMD_AUTO_ENABLE:${PN} = "enable"
 
-RDEPENDS:${PN} = "bash"
+RDEPENDS:${PN} = "bash python3-requests"
 
 do_install() {
     install -d ${D}/opt/discovery
@@ -72,11 +73,18 @@ do_install() {
     install -d ${D}${sysconfdir}/tmpfiles.d
     echo "d /data/novel/logs 0755 root root -" \
         > ${D}${sysconfdir}/tmpfiles.d/discovery-logs.conf
+
+    cp -r ${S}/agent ${D}/opt/discovery/
+    find ${D}/opt/discovery/agent -name "*.py" -exec chmod 0644 {} \;
+
+    install -m 0644 ${S}/agent/ndx-update-agent.service \
+        ${D}${systemd_system_unitdir}/ndx-update-agent.service
 }
 
 FILES:${PN} = " \
     /opt/discovery \
     ${systemd_system_unitdir}/discovery.service \
+    ${systemd_system_unitdir}/ndx-update-agent.service \
     ${sysconfdir}/systemd/system/discovery.service.d \
     ${sysconfdir}/tmpfiles.d/discovery-logs.conf \
 "

@@ -1,0 +1,418 @@
+#!/usr/bin/env python3
+"""
+ndx-override-policy — preserve per-instrument Override_Policy across an update.
+
+R&D ONLY. Called by discovery-config-backup, which is absent from production
+images (NDX_RD_TOOLS=0). Releases always ship an empty Override_Policy.
+
+WHY
+  The bio team pins values on individual instruments by hand-editing
+  /opt/discovery/config/settings_<assay>_default.yml — setting
+  Override_Policy.settings_force_base (and recipe_force_base), and editing the
+  values those entries name. That file lives on the rootfs, so every update
+  replaces it and the pinning is silently lost.
+
+WHAT IS SAVED, per assay
+  Merge_Calibration
+  Override_Policy.settings_force_base
+  Override_Policy.recipe_force_base
+  the raw YAML block for each key named in settings_force_base
+    (Camera.Brightness | Camera.Exposure | Post_Processing.S)
+
+  Values are saved as RAW TEXT, not parsed. Re-rendering Post_Processing.S
+  through a YAML dumper risks float drift and reformatting; a raw block
+  restores byte-for-byte.
+
+  recipe_force_base names command-IDs in discoveryIntegrated_<assay>_default.csv.
+  Only the LIST is preserved here — the CSVs themselves are backed up and
+  restored wholesale by discovery-config-backup.
+
+USAGE
+  ndx-override-policy save    <dir>   write <dir>/override-policy.json
+  ndx-override-policy restore <dir>   apply it to the current settings files
+  ndx-override-policy show    [dir]   print what is pinned (dir, or live files)
+
+Exit status is 0 on success, 1 on error. A missing store on restore is not an
+error — it means nothing was pinned.
+"""
+
+import json
+import os
+import re
+import sys
+from datetime import datetime, timezone
+
+try:
+    import yaml
+except ImportError:
+    sys.stderr.write("ndx-override-policy: PyYAML not available\n")
+    sys.exit(1)
+
+CONFIG_DIR = os.environ.get("NDX_DISCOVERY_CONFIG", "/opt/discovery/config")
+STORE_NAME = "override-policy.json"
+FORMAT_VERSION = 1
+
+# Keys settings_force_base is allowed to name, and where they live.
+VALUE_PATHS = {
+    "Camera.Brightness":  ["Camera", "Brightness"],
+    "Camera.Exposure":    ["Camera", "Exposure"],
+    "Post_Processing.S":  ["Post_Processing", "S"],
+}
+
+
+def log(msg):
+    print("      " + msg)
+
+
+# --------------------------------------------------------------- block finder
+
+def find_block(lines, path):
+    """
+    Locate the text block belonging to a dotted key path, e.g.
+    ['Camera', 'Brightness'].
+
+    Returns (start, end, indent) with end exclusive, or None if not found.
+
+    A key's block runs from its own line until the first subsequent non-blank
+    line that is indented no further than the key AND does not begin a list
+    item. That covers both of the styles in these files:
+
+        Brightness:          <- indent 2
+        - 8                  <- indent 2, list item at parent indent
+        S:
+        - - 1.709
+          - 0.282            <- deeper continuation
+    """
+    lo, hi = 0, len(lines)
+    parent_indent = -1
+    result = None
+
+    for depth, key in enumerate(path):
+        pattern = re.compile(r"^(\s*)" + re.escape(key) + r"\s*:")
+        found = None
+        indent = None
+
+        i = lo
+        while i < hi:
+            line = lines[i]
+            stripped = line.strip()
+            if not stripped or stripped.startswith("#"):
+                i += 1
+                continue
+
+            cur = len(line) - len(line.lstrip())
+            if depth > 0 and cur <= parent_indent:
+                break                       # walked out of the parent block
+
+            m = pattern.match(line)
+            if m and (cur == 0 if depth == 0 else cur > parent_indent):
+                found, indent = i, cur
+                break
+            i += 1
+
+        if found is None:
+            return None
+
+        # extent of this key's block
+        j = found + 1
+        while j < hi:
+            line = lines[j]
+            if not line.strip():
+                j += 1
+                continue
+            cur = len(line) - len(line.lstrip())
+            if cur > indent:
+                j += 1
+                continue
+            if cur == indent and line.lstrip().startswith("-"):
+                j += 1
+                continue
+            break
+
+        # do not swallow trailing blank lines
+        while j > found + 1 and not lines[j - 1].strip():
+            j -= 1
+
+        result = (found, j, indent)
+        lo, hi, parent_indent = found + 1, j, indent
+
+    return result
+
+
+def replace_block(lines, path, new_lines):
+    """Replace a key's block. Returns True if the file changed."""
+    loc = find_block(lines, path)
+    if loc is None:
+        return None                          # key absent — caller decides
+    start, end, _ = loc
+    if lines[start:end] == new_lines:
+        return False
+    lines[start:end] = new_lines
+    return True
+
+
+def render_list(key, values, indent):
+    """Render a YAML list the way these files are written."""
+    pad = " " * indent
+    if not values:
+        return ["%s%s: []" % (pad, key)]
+    out = ["%s%s:" % (pad, key)]
+    out += ["%s- %s" % (pad, v) for v in values]
+    return out
+
+
+# --------------------------------------------------------------------- assays
+
+def settings_files():
+    """Yield (assay, path) for every settings_<assay>_default.yml."""
+    if not os.path.isdir(CONFIG_DIR):
+        return
+    for name in sorted(os.listdir(CONFIG_DIR)):
+        m = re.match(r"^settings_(.+)_default\.yml$", name)
+        if m:
+            yield m.group(1), os.path.join(CONFIG_DIR, name)
+
+
+def read_yaml(path):
+    with open(path) as f:
+        return yaml.safe_load(f)
+
+
+# ----------------------------------------------------------------------- save
+
+def do_save(dest):
+    if not os.path.isdir(dest):
+        sys.stderr.write("ndx-override-policy: no such directory: %s\n" % dest)
+        return 1
+
+    assays = {}
+    pinned_total = 0
+
+    for assay, path in settings_files():
+        try:
+            doc = read_yaml(path) or {}
+        except Exception as e:
+            sys.stderr.write("ndx-override-policy: cannot parse %s: %s\n" % (path, e))
+            return 1
+
+        policy = doc.get("Override_Policy") or {}
+        sfb = policy.get("settings_force_base") or []
+        rfb = policy.get("recipe_force_base") or []
+        merge = doc.get("Merge_Calibration")
+
+        with open(path) as f:
+            lines = f.read().splitlines()
+
+        raw, parsed, unknown = {}, {}, []
+        for key in sfb:
+            if key not in VALUE_PATHS:
+                unknown.append(key)
+                continue
+            loc = find_block(lines, VALUE_PATHS[key])
+            if loc is None:
+                sys.stderr.write(
+                    "ndx-override-policy: %s pins %s but that key is not in the file\n"
+                    % (os.path.basename(path), key))
+                return 1
+            start, end, _ = loc
+            raw[key] = lines[start:end]
+            try:
+                parsed[key] = yaml.safe_load("\n".join(
+                    ln[len(ln) - len(ln.lstrip()) - 0:] for ln in lines[start:end]))
+            except Exception:
+                parsed[key] = None            # readability only; raw is what matters
+
+        if unknown:
+            sys.stderr.write(
+                "ndx-override-policy: %s pins unrecognised key(s): %s\n"
+                % (os.path.basename(path), ", ".join(unknown)))
+            return 1
+
+        assays[assay] = {
+            "file": os.path.basename(path),
+            "merge_calibration": merge,
+            "settings_force_base": sfb,
+            "recipe_force_base": rfb,
+            "values_raw": raw,
+            "values_readable": parsed,
+        }
+
+        if sfb or rfb:
+            pinned_total += 1
+            log("%s: settings_force_base=%s recipe_force_base=%s"
+                % (assay, sfb or "[]", rfb or "[]"))
+        else:
+            log("%s: nothing pinned" % assay)
+
+    if not assays:
+        log("no settings_<assay>_default.yml found - nothing to save")
+        return 0
+
+    store = {
+        "format_version": FORMAT_VERSION,
+        "saved_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "saved_from_image": _image_version(),
+        "assays": assays,
+    }
+
+    out = os.path.join(dest, STORE_NAME)
+    tmp = out + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(store, f, indent=2)
+        f.write("\n")
+    os.replace(tmp, out)
+    os.sync()
+
+    log("override policy saved for %d assay(s), %d with pins" % (len(assays), pinned_total))
+    return 0
+
+
+def _image_version():
+    try:
+        with open("/etc/ndx-image-version") as f:
+            return f.read().strip()
+    except OSError:
+        return "unknown"
+
+
+# -------------------------------------------------------------------- restore
+
+def do_restore(src):
+    store_path = os.path.join(src, STORE_NAME)
+    if not os.path.isfile(store_path):
+        log("no %s in the backup - nothing to restore" % STORE_NAME)
+        return 0
+
+    try:
+        with open(store_path) as f:
+            store = json.load(f)
+    except Exception as e:
+        sys.stderr.write("ndx-override-policy: cannot read %s: %s\n" % (store_path, e))
+        return 1
+
+    if store.get("format_version") != FORMAT_VERSION:
+        sys.stderr.write("ndx-override-policy: unsupported format_version %r\n"
+                         % store.get("format_version"))
+        return 1
+
+    changed_files = 0
+    for assay, saved in sorted(store.get("assays", {}).items()):
+        path = os.path.join(CONFIG_DIR, saved["file"])
+        if not os.path.isfile(path):
+            log("%s: %s not present in this image - skipped" % (assay, saved["file"]))
+            continue
+
+        with open(path) as f:
+            lines = f.read().splitlines()
+
+        edits = []
+        missing = []
+
+        # Merge_Calibration
+        if saved.get("merge_calibration") is not None:
+            want = "true" if saved["merge_calibration"] else "false"
+            r = replace_block(lines, ["Merge_Calibration"],
+                              ["Merge_Calibration: %s" % want])
+            if r is None:
+                missing.append("Merge_Calibration")
+            elif r:
+                edits.append("Merge_Calibration=%s" % want)
+
+        # the two policy lists
+        for key, name in (("settings_force_base", "settings_force_base"),
+                          ("recipe_force_base", "recipe_force_base")):
+            values = saved.get(key) or []
+            loc = find_block(lines, ["Override_Policy", name])
+            if loc is None:
+                missing.append(name)
+                continue
+            _, _, indent = loc
+            r = replace_block(lines, ["Override_Policy", name],
+                              render_list(name, values, indent))
+            if r:
+                edits.append("%s=%s" % (name, values or "[]"))
+
+        # pinned values, restored as raw text
+        for key, block in (saved.get("values_raw") or {}).items():
+            if key not in VALUE_PATHS:
+                continue
+            r = replace_block(lines, VALUE_PATHS[key], list(block))
+            if r is None:
+                missing.append(key)
+            elif r:
+                edits.append(key)
+
+        if missing:
+            sys.stderr.write(
+                "ndx-override-policy: %s - key(s) not found in the new file: %s\n"
+                % (saved["file"], ", ".join(missing)))
+            return 1
+
+        if not edits:
+            log("%s: already matches - no change" % assay)
+            continue
+
+        tmp = path + ".tmp"
+        with open(tmp, "w") as f:
+            f.write("\n".join(lines) + "\n")
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, path)
+        changed_files += 1
+        log("%s: restored %s" % (assay, ", ".join(edits)))
+
+    if changed_files:
+        os.sync()
+    log("override policy restore complete (%d file(s) changed)" % changed_files)
+    return 0
+
+
+# ----------------------------------------------------------------------- show
+
+def do_show(src=None):
+    if src:
+        store_path = os.path.join(src, STORE_NAME)
+        if not os.path.isfile(store_path):
+            print("no %s in %s" % (STORE_NAME, src))
+            return 0
+        with open(store_path) as f:
+            store = json.load(f)
+        print("saved %s from image %s"
+              % (store.get("saved_at"), store.get("saved_from_image")))
+        for assay, s in sorted(store.get("assays", {}).items()):
+            print("\n%s  (%s)" % (assay, s["file"]))
+            print("  Merge_Calibration   %s" % s.get("merge_calibration"))
+            print("  settings_force_base %s" % (s.get("settings_force_base") or []))
+            print("  recipe_force_base   %s" % (s.get("recipe_force_base") or []))
+            for k, v in (s.get("values_readable") or {}).items():
+                print("  %s = %s" % (k, v))
+        return 0
+
+    for assay, path in settings_files():
+        doc = read_yaml(path) or {}
+        policy = doc.get("Override_Policy") or {}
+        print("\n%s  (%s)" % (assay, os.path.basename(path)))
+        print("  Merge_Calibration   %s" % doc.get("Merge_Calibration"))
+        print("  settings_force_base %s" % (policy.get("settings_force_base") or []))
+        print("  recipe_force_base   %s" % (policy.get("recipe_force_base") or []))
+    return 0
+
+
+# -------------------------------------------------------------------- dispatch
+
+def main(argv):
+    if len(argv) < 2:
+        sys.stderr.write(__doc__.split("USAGE")[1].strip() + "\n")
+        return 1
+    mode = argv[1]
+    if mode == "save" and len(argv) == 3:
+        return do_save(argv[2])
+    if mode == "restore" and len(argv) == 3:
+        return do_restore(argv[2])
+    if mode == "show":
+        return do_show(argv[2] if len(argv) > 2 else None)
+    sys.stderr.write(__doc__.split("USAGE")[1].strip() + "\n")
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

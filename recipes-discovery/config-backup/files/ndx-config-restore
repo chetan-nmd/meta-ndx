@@ -1,0 +1,21 @@
+#!/bin/bash
+# Restore preserved config once, after an update that saved it.
+# R&D only — this whole unit is absent from production images.
+# Ordered before discovery.service so the app reads the restored files
+# rather than the image defaults.
+set -euo pipefail
+
+MARKER=/data/novel/config/restore-pending
+
+[ -f "$MARKER" ] || exit 0
+
+echo "restore marker found - restoring preserved config"
+
+if /usr/sbin/discovery-config-backup restore; then
+    rm -f "$MARKER"
+    sync
+    echo "restore complete"
+else
+    echo "restore FAILED - marker retained for retry on next boot"
+    exit 1
+fi
